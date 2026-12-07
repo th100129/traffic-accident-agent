@@ -109,6 +109,10 @@ traffic-accident-agent/
 │   ├── ai-server/
 │   │   ├── main.py
 │   │   └── src/
+│   │       ├── api/
+│   │       ├── services/
+│   │       ├── schemas/
+│   │       ├── core/
 │   │       ├── preprocessing/
 │   │       ├── vlm/
 │   │       ├── rag/
@@ -157,7 +161,11 @@ traffic-accident-agent/
 
 | Directory | Description |
 |---|---|
-| `apps/ai-server/` | AI 파이프라인 및 Backend API |
+| `apps/ai-server/` | AI 파이프라인 및 Backend API (통합 서버) |
+| `api/` | API 엔드포인트 및 요청 처리 |
+| `services/` | 비즈니스 로직 및 분석 요청 관리 |
+| `schemas/` | API 요청 및 응답 스키마 |
+| `core/` | 서버 환경 설정 및 공통 구성 |
 | `apps/frontend/` | 사용자 인터페이스 |
 | `preprocessing/` | 영상 및 Bounding Box 전처리 |
 | `vlm/` | VLM 모델 로딩, 학습 및 추론 |
@@ -176,6 +184,8 @@ traffic-accident-agent/
 | `tests/` | 기능 및 통합 테스트 |
 | `infra/` | 인프라 및 배포 환경 |
 | `docs/` | 프로젝트 기술 문서 및 회의록 |
+
+AI와 Backend는 하나의 FastAPI 서버로 운영하며, 내부 모듈을 분리하는 모듈러 모놀리스 구조를 사용한다.
 
 현재 구조는 목표 구조이며, 프로젝트 진행 상황에 따라 변경될 수 있다.
 
