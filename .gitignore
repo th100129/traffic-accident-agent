@@ -221,3 +221,49 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Traffic accident project: datasets and private samples
+/data/*
+!/data/samples/
+/data/samples/*
+!/data/samples/.gitkeep
+datasets/
+raw_data/
+processed_data/
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.zip
+*.tar
+*.tar.gz
+*.7z
+
+# Model artifacts and experiment outputs
+checkpoints/
+weights/
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.onnx
+*.gguf
+outputs/
+runs/
+wandb/
+logs/
+lightning_logs/
+qdrant_storage/
+chroma_db/
+vector_store/
+
+# Local credentials
+.env
+.env.*
+!.env.example
+
+# Editor and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
