@@ -1,4 +1,4 @@
-﻿# Visual QA Experiments
+# Visual QA Experiments
 
 ## Objective
 
@@ -103,3 +103,112 @@ model weights, or generated datasets.
 
 Use the existing curated manifests and follow the repository
 branch and pull request policy.
+
+
+---
+
+## Experiment update - 2026-12-11
+
+### Environment
+
+- Python 3.11.5
+- Ollama qwen3.5:4b-q4_K_M
+- Resolution: 640x360
+- Context: 8192
+- Max output tokens: 256
+- Temperature: 0
+- Seed: 42
+- Thinking: disabled
+- Keep alive: 0
+- Socket timeout: 300 seconds
+
+### Dependencies
+
+    pip install opencv-python numpy pandas python-dotenv pillow
+
+Tkinter and Ollama are also required.
+
+Configure DATASET_ROOT, CURATED_ROOT and TRAIN_DATA_PATH
+in the local .env file.
+
+### Available scripts
+
+| Script | Purpose |
+|---|---|
+| test_multiframe_vision.py | Multi-frame baseline |
+| test_structured_vision.py | Structured prompt |
+| review_collision.py | Manual review GUI |
+| detect_collision.py | Collision detection |
+| detect_collision_highres.py | High-resolution test |
+| test_object_recognition.py | Object recognition |
+| analyze_viewpoint_bbox.py | BBox coverage analysis |
+
+### Reproduce BBox analysis
+
+    python scripts/visual_qa/analyze_viewpoint_bbox.py
+
+| Metric | Viewpoint 1 | Viewpoint 3 |
+|---|---:|---:|
+| Videos | 493 | 166 |
+| Annotated videos | 492 | 165 |
+| Videos with A | 485 | 165 |
+| Videos with B | 5 | 164 |
+| Videos with both | 4 | 163 |
+| Video pair coverage | 0.8114% | 98.1928% |
+| Annotated frames | 60459 | 21699 |
+| Frames with both | 103 | 11760 |
+| Frame pair coverage | 0.1704% | 54.1960% |
+
+Reproduction status: PASS.
+
+Overall pair coverage: 167/659 videos (25.34%).
+Annotation coverage is not collision detection accuracy.
+
+### Collision experiments
+
+| Experiment | Frames | Resolution | Elapsed | Result |
+|---|---:|---|---:|---|
+| EXP-03A | 5 uniform | 640x360 | 93.04s | Undetermined |
+| EXP-03B | 10 uniform | 640x360 | 158.67s | Undetermined |
+| EXP-04A | 5 focused | 640x360 | 96.57s | Undetermined |
+| EXP-04B | 5 focused | 1280x720 | 302.07s | Timeout |
+| EXP-04C | 5 focused | 640x360 | 103.33s | Temporal mismatch |
+
+### Reproduce focused diagnostic
+
+    python scripts/visual_qa/detect_collision.py --sample sample_03 --times 4.8 5 5.266667 5.533333 5.8
+
+### Preliminary findings
+
+- More frames increased latency without improving detection
+  in the tested case.
+- Structured prompts improved response completeness.
+- Valid JSON did not guarantee factual correctness.
+- Focused sampling did not resolve detection failure.
+- High-resolution inference exceeded the socket timeout.
+- Object recognition failed to represent visible changes.
+- BBox pair coverage differs by camera viewpoint.
+
+### Limitations
+
+- Exploratory Train-only experiments.
+- Human-reviewed timestamps remain provisional.
+- Focused sampling is an oracle-guided diagnostic.
+- Local quantized model differs from the original HF model.
+- Timeout does not establish low accuracy.
+- Latency measurements are single observations.
+- Raw-label analysis and integrity checks are not fully
+  packaged as reproducible scripts.
+- Raw data and experiment outputs remain outside Git.
+
+### Next steps
+
+- Ego-vehicle and viewpoint-aware prompts.
+- ROI-based recognition diagnostics.
+- Automatic candidate interval search.
+- Coarse-to-fine collision analysis.
+- Timestamp and hallucination evaluation.
+- Risk factor and accident summary generation.
+- Final visual QA generation and validation.
+
+Final QA files are not yet approved for training.
