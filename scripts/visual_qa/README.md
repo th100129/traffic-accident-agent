@@ -212,3 +212,219 @@ Annotation coverage is not collision detection accuracy.
 - Final visual QA generation and validation.
 
 Final QA files are not yet approved for training.
+
+
+---
+
+## Integrated research update - 2026-12-15
+
+This section updates the historical findings above.
+Earlier experiment records are preserved unchanged.
+
+### Dataset integrity
+
+- Retained videos: 823
+- Accident groups: 667
+- Train / Validation / Test: 659 / 82 / 82
+- Target Visual QA categories: 3
+- Total QA slots: 2469
+- Original video IDs, group IDs and splits preserved
+- Manifest and refined-label consistency checks passed
+- No cross-split accident group duplication detected
+
+All exploratory model experiments were restricted to Train.
+
+### Collision time research
+
+EXP-06D uses stabilized local motion as an auxiliary
+candidate proposal method, not collision ground truth.
+
+| Metric | EXP-06A | EXP-06D |
+|---|---:|---:|
+| Top-1 most-likely reference hit | 0/11 | 0/11 |
+| Top-3 most-likely reference hit | 4/11 | 5/11 |
+| Top-3 reference interval overlap | 7/14 | 7/14 |
+| Mean nearest interval distance | 0.791s | 0.145s |
+| Mean candidate search time | 2.022s | 2.938s |
+
+The references are provisional. Candidate search improvements
+do not establish accurate collision timestamp prediction.
+
+| Experiment | Structural result | Decision |
+|---|---|---|
+| EXP-07A | 20/20 | Retain exploratory baseline |
+| EXP-07B | 19/20 | Comparison only |
+| EXP-08A | 11/12 combined | Not adopted |
+| EXP-08B | Preflight only | No model conclusion |
+
+EXP-07 produced 40 API responses and 39 unified structural
+passes. None of the three predicted collision points matched
+the corresponding provisional reference intervals.
+
+Unknown or unsupported collision times remain null.
+
+### Risk factor research
+
+EXP-09A is retained as the exploratory video-only baseline.
+EXP-09B is retained for comparison.
+
+Both experiments produced six structurally valid responses.
+
+Provisional comparative semantic assessment:
+
+| Metric | EXP-09A | EXP-09B |
+|---|---:|---:|
+| Generated factors | 18 | 18 |
+| Supported | 2 | 2 |
+| Contradicted | 6 | 6 |
+| Uncertain | 9 | 10 |
+| Not relevant | 1 | 0 |
+
+These are provisional reviewer judgments, not independently
+validated accuracy or hallucination rates.
+
+Only independently verified and relevant factors may
+be retained in final answers.
+
+### Accident summary research
+
+EXP-10A: video-only baseline.
+EXP-10B: label-assisted comparison.
+
+The label-assisted approach was not adopted as the default.
+
+The summary schema separates before, during and after
+phases, with timestamped visual evidence and abstention.
+
+The reduced-context experiment completed five paired samples.
+The sixth pair was interrupted by a memory safety stop.
+
+| Metric | EXP-10A | EXP-10B |
+|---|---:|---:|
+| Completed paired samples | 5 | 5 |
+| Generated claims | 7 | 6 |
+| Provisionally supported | 5 | 4 |
+| Uncertain | 2 | 2 |
+| Populated phases | 1/3 | 1/3 |
+
+The semantic judgments were carried forward from earlier
+review context, not established by a fresh independent
+inspection of all contact sheets.
+
+One EXP-10A motion claim has a single-frame evidence
+citation and requires additional consistency review.
+
+These results do not establish reliable full-event
+summarization or a benefit from label assistance.
+
+### Runtime and hardware
+
+The local Ollama quantized model is not identical to the
+team's original Hugging Face model.
+
+An exploratory GPU comparison showed lower inference
+latency, but repeated memory safety stops prevented
+establishing stable long-running batch operation.
+
+The reduced-context setting is exploratory.
+Do not restart GPU batch inference based on these results.
+
+### Visual QA generator
+
+Entry point:
+
+    scripts/qa/generate_visual_qa.py
+
+Schema-only dry run:
+
+    python scripts/qa/generate_visual_qa.py --dry-run --output-dir ../data/visual_qa_output/new_dry_run
+
+Export preview:
+
+    python scripts/qa/generate_visual_qa.py --export --output-dir ../data/visual_qa_output/new_preview
+
+Implemented and tested:
+
+- Manifest loading and split preservation
+- Three-category QA schema generation
+- Shared frame extraction adapter
+- Mock candidate generation
+- Train-only candidate batch execution
+- Batch limit and resume behavior
+- API failure handling without automatic retry
+- Reviewed-answer import with candidate artifact hashes
+- Null-answer protection
+- JSONL export and CSV statistics
+- Manifest/refined-label consistency checks
+
+The candidate batch and review import functions were tested
+using synthetic fixtures, not real production batches.
+
+### Team schema compatibility
+
+The record structure and QA ID convention follow the
+existing label QA generator.
+
+QA ID:
+
+    {video_id}_{category}_01
+
+The question language, source vocabulary, video path
+convention and collision answer format remain provisional.
+
+Category-specific eligibility enforcement is incomplete.
+The absence of collision ground truth must not be bypassed
+by treating model predictions as verified answers.
+
+### Quality and review policy
+
+- Structural validity does not establish factual accuracy.
+- Unknown or unverified answers remain null and invalid.
+- Do not infer unsupported actions, risks or collision times.
+- Require independent review of accepted visual evidence.
+- Preserve only supported and relevant claims.
+- Research and prompt tuning must remain Train-only.
+
+Review import currently trusts reviewer attestations.
+Reviewer identity is not authenticated, and individual
+answer claims are not automatically matched to candidate
+evidence.
+
+A failed candidate artifact can currently be skipped during
+resume. Artifact provenance and resume behavior require
+additional production hardening.
+
+### Deliverable status
+
+| Deliverable | Status |
+|---|---|
+| generate_visual_qa.py | Prototype implemented |
+| collision_time_experiment.ipynb | Retrospective research notebook |
+| visual_qa_preview.jsonl | Schema-validated preview |
+| visual_qa_preview_summary.csv | Preview statistics |
+| visual_qa.jsonl | Pending verified dataset |
+| visual_qa_summary.csv | Pending verified dataset |
+
+Current export preview:
+
+- Videos: 823
+- QA slots: 2469
+- Verified answers: 0
+- Training ready: NO
+- Final evaluation ready: NO
+
+### Remaining production requirements
+
+- Real-response validator integration tests
+- Resource monitoring and safe batch execution
+- Candidate provenance and resume hardening
+- Category-specific QA eligibility enforcement
+- Team schema and answer format confirmation
+- Actual full-dataset candidate generation
+- Independent semantic and temporal review
+- Validation/test generation after policy freeze
+- Final QA integration and cross-review
+
+The current preview must not be used as training data.
+Raw data, private references and generated datasets
+must remain outside Git.
