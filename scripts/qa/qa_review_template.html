@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file:; media-src 'self' file:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>QA 표본 검수</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f4f8;color:#1e3046;font:15px/1.55 system-ui,sans-serif}
+header{background:#132942;color:white;padding:12px 3%;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+main{max-width:1520px;margin:auto;padding:14px 3%}section{background:white;padding:16px;border:1px solid #dde4ec;border-radius:12px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:1.24fr 1fr;gap:14px}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+button,select,textarea,.file{font:inherit;border:1px solid #bccad9;border-radius:7px;padding:6px 10px;background:white;color:#1c334e}
+button,.file,summary{cursor:pointer}button:hover,.file:hover{background:#e3edf7}button:disabled{opacity:.4}button.active{background:#175393;color:white}
+#PASS.active{background:#08765e}#FAIL.active{background:#ac3443}#HOLD.active{background:#975406}#save{background:#b9f3de}
+textarea{width:100%;min-height:90px;resize:vertical;margin:8px 0}h2{font-size:18px;margin:6px 0 10px}
+small,.muted{font-size:13px;color:#54677f}#answer{background:#edf6ff;padding:13px;border-radius:8px;white-space:pre-wrap}
+#frame,#movie,video{width:100%;background:#111b29;display:block}#frame{cursor:zoom-in}#frame:fullscreen{object-fit:contain}
+[hidden]{display:none!important}#seek{flex:1;min-width:110px}#item{max-width:100%;flex:1}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 monospace}
+#msg{color:#c8e5ff;font-size:13px}#id{overflow-wrap:anywhere}a{color:#145794}details{margin-top:10px}
+@media(max-width:850px){.grid{display:block}#item{flex-basis:100%}}
+</style>
+<style>
+#evidencePanel{background:#f2f7fc;border-left:4px solid #35749e;padding:12px;margin:10px 0;overflow-wrap:anywhere}
+#evidencePanel a{font-weight:bold;color:#155486}
+#evidencePanel p{margin:8px 0;font-weight:600}
+#evidencePanel details{margin-top:8px;font-size:13px}
+#evidencePanel .row{margin-bottom:8px}
+</style>
+<header><b>QA 표본 검수</b><span id="counts"></span><span id="msg" style="flex:1"></span>
+<button id="save">결과 저장 · JSON</button><label class="file">이어서 검수<input hidden type="file" id="load" accept=".json"></label></header>
+<main>
+<section><div class="row"><select id="category" aria-label="유형"></select><select id="split" aria-label="분할"></select>
+<select id="item" aria-label="표본"></select><button id="prev">← 이전</button><button id="next">다음 →</button><button id="todo">다음 미검수</button></div></section>
+<div class="grid"><div>
+<section><div class="row"><b>영상</b><button id="mode">원본 재생</button><a id="open" target="_blank" rel="noopener">원본 MP4 열기</a></div>
+<small>기본 재생은 원본에서 추출한 축소 프레임입니다. MP4 코덱이 지원되지 않으면 기본 재생을 이용하세요.</small>
+<video id="native" controls hidden preload="none"></video>
+<div id="player"><canvas width="640" height="360" id="movie"></canvas>
+<div class="row"><button id="play">▶ 재생</button><button id="back">−1</button><button id="forward">+1</button>
+<input id="seek" aria-label="영상 프레임" type="range" min="0" value="0"><span id="time"></span></div></div></section>
+<section id="box"><div class="row"><b>근거 프레임</b><label><input type="checkbox" checked id="overlay">BBox 표시</label><button id="zoom">확대</button></div>
+<div class="row" id="frames"></div><canvas id="frame"></canvas><div class="muted" id="legend"></div>
+<small>초록 A · 주황 B · 하늘색 기타 객체. 프레임 번호는 원본 라벨 기준입니다.</small></section></div>
+<div><section><b id="tag"></b><div id="id" class="muted"></div><h2 id="question"></h2><div id="answer"></div>
+<p class="muted" id="guide"></p>
+<div id="evidencePanel" hidden></div>
+<div class="row"><button id="PASS">PASS 일치</button><button id="HOLD">HOLD 불확실</button><button id="FAIL">FAIL 오류</button><button id="pending">미검수</button></div>
+<textarea id="notes" aria-label="검수 의견" placeholder="검수 의견 · 근거 시각, 불일치 이유, 추가 확인 사항"></textarea>
+<small>선택과 의견은 현재 브라우저에 임시 저장합니다. 종료 전 ‘결과 저장’으로 별도 JSON을 내려받으세요. 판정은 원본에 반영되지 않습니다.</small>
+</section>
+<section id="labels"><b>원본 영상 라벨 · 관련 필드</b><pre id="raw"></pre><b>정제 라벨 · 원본값과 PDF 참조값</b><pre id="ref"></pre>
+<small>PDF 참조값은 정제 자료에서 가져왔습니다. 원문이나 영상으로 확인하기 어려우면 HOLD를 선택하세요.</small></section>
+<section><details><summary>QA ID 및 근거 경로</summary><pre id="detail"></pre></details></section></div></div></main>
+<script>
+'use strict';
+const data=__PAYLOAD__;
+const $=id=>document.getElementById(id), rows=data.samples, key='qa-review-'+data.key;
+const states=['pending','PASS','HOLD','FAIL'], blank=()=>Object.fromEntries(rows.map(q=>[q.qa_id,{status:'pending',notes:'',updated_at:null}]));
+let results=blank(), idx=0, subset=[], q,m, pos=0, timer=null, sheet=null, frameImg=null, frameNo, dirty=false;
+const message=s=>$('msg').textContent=s;
+function restore(obj){
+ if(obj.sample_sha256!==data.key||obj.results.length!==rows.length)throw Error();
+ const fresh=blank(), used=new Set();
+ for(const r of obj.results){
+  if(!Object.hasOwn(fresh,r.qa_id)||used.has(r.qa_id)||!states.includes(r.status)||typeof r.notes!=='string')throw Error();
+  used.add(r.qa_id); fresh[r.qa_id]={status:r.status,notes:r.notes,updated_at:r.updated_at||null};
+ }
+ results=fresh;
+}
+try{const tmp=localStorage.getItem(key);if(tmp){restore(JSON.parse(tmp));message('브라우저 임시 기록 복원')}}catch{message('임시 저장 사용 불가 · JSON 저장 필요')}
+function snapshot(){return {sample_sha256:data.key,exported_at:new Date().toISOString(),results:rows.map(({qa_id,video_id,category,split})=>({qa_id,video_id,category,split,...results[qa_id]}))}}
+function persist(){
+ try{localStorage.setItem(key,JSON.stringify(snapshot()));message('브라우저 임시 저장됨')}catch{message('임시 저장 불가 · 지금 JSON을 저장하세요')}
+}
+function update(){
+ const all=Object.values(results);
+ $('counts').textContent=states.map(s=>(s==='pending'?'미검수':s)+' '+all.filter(r=>r.status===s).length).join(' · ');
+ for(const s of states)$(s).classList.toggle('active',s===results[q.qa_id].status);
+ $('item').replaceChildren(...subset.map(i=>new Option((i+1)+' · '+rows[i].category+' · '+rows[i].split+' · '+results[rows[i].qa_id].status,i)));
+ $('item').value=idx;
+}
+function edit(status){
+ results[q.qa_id]={status,notes:$('notes').value,updated_at:new Date().toISOString()};dirty=true;persist();
+}
+states.forEach(s=>$(s).onclick=()=>{edit(s);update()});
+$('notes').oninput=()=>edit(results[q.qa_id].status);
+$('save').onclick=()=>{
+ const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'}));
+ a.href=url;a.download='qa_review_'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+ dirty=false;message('다운로드 폴더에서 JSON을 확인하세요');
+};
+$('load').onchange=async e=>{
+ const file=e.target.files[0];e.target.value='';if(!file)return;
+ if(!confirm('선택한 파일로 현재 검수 화면의 판정과 의견을 교체할까요?'))return;
+ try{restore(JSON.parse(await file.text()));persist();dirty=false;show(idx)}catch{alert('동일한 표본의 검수 결과 JSON인지 확인하세요.')}
+};
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}};
+function pause(){clearInterval(timer);timer=null;$('play').textContent='▶ 재생'}
+function seek(n){
+ pos=Math.max(0,Math.min(m.total-1,n));$('seek').value=pos;
+ $('time').textContent=(pos/m.fps).toFixed(2)+'초 · '+(pos+1)+'/'+m.total;
+ const src=m.sheets[Math.floor(pos/16)];
+ if(!sheet||sheet.dataset.src!==src){
+  const image=sheet=new Image();image.dataset.src=src;
+  image.onload=()=>{if(sheet===image)draw()};image.src=src;
+ }else if(sheet.naturalWidth)draw();
+}
+function draw(){
+ $('movie').getContext('2d').drawImage(sheet,(pos%4)*640,Math.floor(pos%16/4)*360,640,360,0,0,640,360)
+}
+$('play').onclick=()=>{if(timer)return pause();if(pos===m.total-1)seek(0);
+ timer=setInterval(()=>{if(pos===m.total-1)pause();else if(sheet.naturalWidth)seek(pos+1)},1000/m.fps)};
+$('seek').oninput=e=>{pause();seek(+e.target.value)};
+$('back').onclick=()=>{pause();seek(pos-1)};$('forward').onclick=()=>{pause();seek(pos+1)};
+function native(on){
+ pause();$('native').pause();$('native').hidden=!on;$('player').hidden=on;$('mode').textContent=on?'축소 재생':'원본 재생';
+ if(on){$('native').src=m.mp4;$('native').play().catch(()=>{if(!$('native').hidden){native(false);message('원본 재생 제한 · 축소 재생을 이용하세요')}})}
+}
+$('mode').onclick=()=>native($('native').hidden);
+function paint(){
+ const canvas=$('frame'),ctx=canvas.getContext('2d'),objs=m.frames[frameNo].objects;
+ canvas.width=frameImg.naturalWidth;canvas.height=frameImg.naturalHeight;ctx.drawImage(frameImg,0,0);
+ const counts={};ctx.font='bold 23px sans-serif';ctx.lineWidth=4;
+ for(const o of objs){
+  counts[o.category]=(counts[o.category]||0)+1;if(!$('overlay').checked)continue;
+  const [x,y,w,h]=o.bbox, label=(o.isObjectA?'A ':o.isObjectB?'B ':'')+o.category;
+  ctx.strokeStyle=ctx.fillStyle=o.isObjectA?'#44ff91':o.isObjectB?'#ffb344':'#55ceff';
+  ctx.strokeRect(x,y,w,h);
+  const l=Math.min(x,canvas.width-ctx.measureText(label).width-9),t=Math.max(0,y-28);
+  ctx.fillRect(l,t,ctx.measureText(label).width+8,28);ctx.fillStyle='#101820';ctx.fillText(label,l+4,t+22)
+ }
+ $('legend').textContent='프레임 '+frameNo+' · '+Object.entries(counts).map(([k,n])=>k+' '+n).join(' · ')
+}
+function selectFrame(n){
+ native(false);seek(n-1);frameNo=n;
+ for(const b of $('frames').children)b.classList.toggle('active',+b.value===n);
+ $('frame').width=640;$('legend').textContent='불러오는 중';
+ const image=frameImg=new Image();image.onload=()=>{if(frameImg===image)paint()};image.src=m.frames[n].image
+}
+$('overlay').onchange=()=>{if(frameImg?.naturalWidth)paint()};
+$('zoom').onclick=$('frame').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('frame').requestFullscreen();
+// 데이터설명서 250328 p.7 표 머리, p.10~11 유형별 네 조건 및 A/B 기준값
+const referenceRows={
+ 135:[10,8,26,63,55,70,30],136:[10,8,26,63,72,70,30],
+ 158:[11,8,27,69,53,20,80],159:[11,8,27,70,52,5,95],
+ 160:[11,9,28,71,77,10,90],167:[11,9,31,77,81,30,70],
+ 169:[11,9,32,79,81,0,100],170:[11,9,32,80,81,20,80],
+ 171:[11,9,33,81,82,0,100],175:[11,10,25,84,24,20,80],
+ 179:[11,11,35,86,73,60,40]
+};
+const fields=[
+ ['장소','accident_place',{8:'신호등 있는 횡단보도',9:'횡단보도 없음',10:'무신호 횡단보도 부근',11:'신호등 있는 횡단보도 부근'}],
+ ['환경','accident_place_feature',{25:'직선도로',26:'차량이 교차로를 지난 뒤',27:'차량이 교차로를 지나기 전',28:'대로와 소로의 교차로',31:'보도·차도 구분 있음',32:'보도·차도 구분 없음',33:'보행자 전용도로',35:'차량이 횡단보도를 지난 뒤'}],
+ ['A 보행자','vehicle_a_progress_info',{63:'횡단 시작 적색 → 충격 시 적색',69:'횡단 시작 녹색 점멸 → 충격 시 적색',70:'횡단 시작과 충격 시 모두 녹색 점멸',71:'소로 횡단',77:'별다른 이유 없이 보차도 경계에서 1m 이상 차도 쪽을 보행',79:'차도 가장자리 보행',80:'차도 중앙부 보행',81:'전용도로 보행',84:'횡단보도에서 10m 이내 횡단',86:'적색에 횡단보도에서 10m 이내 횡단'}],
+ ['B 차량','vehicle_b_progress_info',{24:'직진',52:'적색에 직진',53:'녹색에 직진',55:'녹색 좌회전 신호에 좌회전',72:'녹색 직진 신호에 직진',73:'녹색 우회전 신호에 우회전',77:'소로 주행 (표에서는 좌우 회전도 동일)',81:'차도 주행',82:'보행자 전용도로 주행'}]
+];
+// 첫 값은 같은 영상의 객체 근거 탐색점이다. 충돌 시각으로 간주하지 않는다.
+const criteria={
+26:[92,'경계에서 보행자 발 위치와 차도 진행 방향을 보세요.','167의 네 조건과 유형 설명이 일치','경계나 1m 조건을 판별하기 어려움','보도 위 또는 다른 방식의 횡단으로 서술'],
+28:[92,'사고 지점 전후 노면에 횡단보도 줄무늬가 있는지 살피세요.','장소 9와 설명이 일치','노면이 가려져 장소 구분이 어려움','횡단보도 위·부근으로 잘못 분류'],
+30:[92,'연석이나 경계선을 따라 보행 공간과 차량 공간을 나눠 보세요.','31의 보차도 구분이 반영됨','경계가 가림 또는 그림자와 겹침','구분 없음(32)으로 해석'],
+32:[92,'이전 장면으로 되감아 보행 경로와 경계 사이 간격을 보세요. 픽셀만으로 미터 환산은 불가합니다.','77의 거리 범위와 보행 방향이 일치','실측 근거가 필요하거나 경계가 모호함','1m 이내 또는 보도 보행으로 뒤바뀜'],
+34:[92,'차량이 진행한 노면을 따라가세요. 촬영 차량은 상자가 없을 수 있습니다.','B 81의 차도 진행을 설명','사고 차량 식별 불가','보도 침범 또는 전용도로로 오해'],
+36:[92,'영상은 장면 참고용입니다. 표 167의 A 열을 보행자, B 열을 차량에 대입하세요.','차량 70과 보행자 30이 각각 일치','적용 유형이나 원본 비율 불명','합이 100이어도 당사자 또는 숫자가 다름'],
+38:[92,'167과 인접 행 166의 거리 조건을 구별하세요. 보행 사유는 영상만으로 확인 불가합니다.','거리·보행 사유·차도 주행과 B70/A30이 표와 일치','보행 사유를 실제 사실로 단정하기 어려움','166의 거리 또는 다른 비율을 적용'],
+50:[41,'횡단을 시작할 때부터 교차로 통과 전까지 보행등과 차량등을 따로 추적하세요.','158의 두 신호 시점과 차량 직진을 구별','점멸 또는 충격 시각 식별 불가','159와 혼동하거나 통과 전후가 반대'],
+56:[41,'보행자 첫발과 충격 전후의 보행 신호를 연속 재생으로 비교하세요.','A 69의 점멸에서 적색으로 변화가 반영됨','정지 화면만으로 점멸 판단 불가','충격 시에도 녹색 점멸로 설명'],
+62:[41,'행 158에서 A 신호 전환과 B 녹색 직진을 확인하고 과실 열을 읽으세요.','통과 전·두 신호·B80/A20이 일치','차량 신호와 보행 신호를 구분하기 어려움','신호 주체나 과실 순서가 바뀜'],
+58:[72,'차량이 들어온 길과 교차 도로의 폭을 전후로 비교하세요.','B 77의 소로 주행을 반영','원근 때문에 도로 폭 비교 불가','대로로 바꾸거나 A의 횡단을 차량 행동으로 설명'],
+37:[54,'표 179에서 횡단보도 통과 후 우회전과 보행자 적색을 확인하세요.','차량 40·보행자 60으로 B가 더 낮음','179와 인접 행 적용이 모호함','차량에 60을 배정하거나 비율이 다름'],
+52:[83,'횡단보도 위인지 주변인지, 신호등이 있는지 확인하세요. 10m는 표의 조건입니다.','10번 장소의 무신호와 부근이 모두 반영됨','거리나 신호등 유무가 식별되지 않음','횡단보도 위 또는 횡단보도 없음으로 설명'],
+54:[77,'전후 구간의 진입 표지와 도로 용도를 확인하세요. 차량 존재만으로 일반도로로 볼 수 없습니다.','33의 전용도로 용도를 설명','표지·용도를 판독하기 어려움','단순 보도나 일반 차도로 분류'],
+41:[92,'표시를 끄고 종류를 나눈 뒤 아래 집계와 대조하세요.','차량·보행자 두 종류가 모두 일치','작은 물체의 종류가 모호함','종류 추가 또는 누락'],
+43:[92,'가로로 긴 A 상자를 확대해 사람 수를 세세요.','보행자 한 명이며 중복 표시 없음','사람과 배경을 구분하기 어려움','실제 사람 수가 다르거나 차량까지 합산'],
+65:[48,'각 신호등을 확대하세요. 서로 다른 신호기의 빨강과 초록은 공존할 수 있습니다.','두 신호색과 차량·보행자·횡단보도 모두 일치','신호색이나 횡단보도 식별 불가','신호색 또는 종류 추가·누락'],
+19:[94,'왼쪽부터 가려진 사람과 우측 경계 인물을 한 번씩 세세요.','보행자 10개가 각각 다른 사람과 대응','겹침 때문에 분리 불가','중복 상자 또는 실제 인원 불일치'],
+68:[72,'정면 화면 기준 A 오른쪽 끝과 B 왼쪽 끝을 비교하세요.','A가 완전히 왼쪽이고 중심 간격 96px 이상','상자와 실제 대상 대응 불명','방향 반대 또는 수평 겹침'],
+21:[63,'운전자의 진행 방향 대신 화면 x축에서 B 오른쪽 끝과 A 왼쪽 끝을 보세요.','A가 완전히 오른쪽이고 중심 간격 96px 이상','당사자 표시가 모호함','좌우가 뒤집히거나 수평 겹침'],
+63:[79,'74~79번을 따라가며 차량 4대 중 주황 B와 초록 A를 추적하세요.','두 역할이 보행자와 사고 차량에 대응','직접 관여 여부가 가림으로 불명','주변 차량을 B로 잘못 지정'],
+15:[9,'보행자 3명·차량 4대 중 A와 B의 이후 동선을 추적하세요.','해당 쌍이 실제 당사자와 대응','다른 쌍과 구분 불가','다른 객체를 사고 당사자로 표시'],
+69:[74,'74~76번에서 같은 A와 B의 가로·세로 교차를 각각 확인하세요.','세 시점 모두 맞닿거나 겹치며 실제 접촉을 단정하지 않음','차량 추적이 끊김','한 시점이라도 분리되거나 접촉을 확정'],
+45:[77,'77~79번에서 차량 수가 바뀌어도 같은 B를 추적하세요.','동일 쌍의 세 시점 겹침과 한계 설명이 맞음','가림 때문에 B 식별 불가','다른 차량으로 바뀌거나 실제 충돌로 단정'],
+24:[2,'2번과 74번의 A를 앞뒤 한 프레임씩 비교하세요. 차량 상자가 없어 차량 주행은 라벨 근거입니다.','동일인 중심 이동과 169의 장면 조건이 일치','다수 보행자 중 동일인 식별 불가','방향·이동량 오류 또는 다른 사람을 비교'],
+47:[131,'131번과 143번의 머리·발끝을 비교하고 주변 프레임에서 잘림을 확인하세요.','같은 사람의 화면 높이 점유율 두 값과 유형 160이 일치','가림으로 상자 높이 신뢰 곤란','높이 비율을 거리 변화로 단정하거나 값이 다름']
+};
+function explain(n){
+ const panel=$('evidencePanel');
+ panel.replaceChildren();
+ panel.hidden=!criteria[n]||data.key!=='ee039362c4244bf09255bcb8cb4fc707e2395aba8aa874a64d1dabe84e9ff955';
+ if(panel.hidden)return;
+ function add(tag,text,parent=panel){
+  const el=document.createElement(tag);el.textContent=text;parent.append(el);return el
+ }
+ const [anchor,task,...rules]=criteria[n], raw=m.original, refined=m.refined.original_label;
+ const type=raw.traffic_accident_type, row=referenceRows[type];
+ const ref=m.refined.reference_label;
+ const link=add('a','데이터설명서 '+row[0]+'쪽 · 유형 '+type+' ↗');
+ link.href='../../../1-56 교통사고 영상 데이터_데이터설명서(수정)_250328.pdf#page='+row[0];
+ link.target='_blank';link.rel='noopener';
+ add('div','표 7쪽 열 순서 · A 보행자 '+row[5]+'% / B 차량 '+row[6]+'% (유형 기준)');
+ const same=ref.pdf_type===type&&refined.original_type===type&&ref.pdf_fault_a===row[5]&&ref.pdf_fault_b===row[6];
+ add('div',same?'정제 유형·참조 비율과 표 일치':'정제값과 표 대조 필요');
+ const rates=[raw.accident_negligence_rateA,raw.accident_negligence_rateB];
+ add('div',rates.some(x=>x==null)?'원본 A/B 과실 확인 불가 · 구형 값 5의 당사자 미상':
+ '원본 A '+rates[0]+'% / B '+rates[1]+'% · '+(rates[0]===refined.original_fault_a&&rates[1]===refined.original_fault_b&&rates[0]===row[5]&&rates[1]===row[6]?'정제·표 일치':'차이 확인 필요'));
+ fields.forEach(([title,key,map],i)=>{
+  const code=raw[key], expected=row[i+1];
+  add('div',title+' '+code+' · '+(map[code]||'확인 불가')+(refined[key]===code&&expected===code?'':' / 정제 '+refined[key]+' / 표 대응 '+expected));
+ });
+ add('small','숫자는 원본 필드별 코드입니다. 표의 문구를 코드와 대조했으며 원본·정제·표 조건이 다르면 별도 표시합니다.');
+ add('p',task);
+ const bar=add('div','');bar.className='row';
+ const frames=q.frames.length?q.frames:[anchor];
+ for(const f of frames){
+  const button=add('button','#'+f+' · '+((f-1)/m.fps).toFixed(2)+'초',bar);
+  button.onclick=()=>{if(q.frames.length)selectFrame(f);else{native(false);seek(f-1)}};
+ }
+ if(!q.frames.length)add('small','동일 영상 객체 검출·당사자 표본의 탐색점입니다. 충돌 시각 확인 불가. 전후로 이동해 확인하세요.');
+ const objects=f=>m.frames[f].objects;
+ const role=(f,k)=>objects(f).find(o=>o['isObject'+k])?.bbox;
+ const center=b=>b[0]+b[2]/2;
+ const types={vehicle:'차량',pedestrian:'보행자',crosswalk:'횡단보도','traffic-light-red':'적색등','traffic-light-green':'녹색등','traffic-light-etc':'기타 신호등',bike:'자전거','two-wheeled-vehicle':'이륜차','traffic-sign':'교통표지판'};
+ if(q.frames.length){
+  const f=frames[0], counts={};
+  for(const o of objects(f)){const k=types[o.category]||o.category;counts[k]=(counts[k]||0)+1}
+  add('div','#'+f+' 원본 상자 · '+Object.entries(counts).map(([k,v])=>k+' '+v).join(' / '));
+  if([68,21,63,15].includes(n)){
+   const a=role(f,'A'),b=role(f,'B');
+   add('div',a&&b?'가로 범위(px) · A '+a[0]+'~'+(a[0]+a[2])+' / B '+b[0]+'~'+(b[0]+b[2])+' · 중심차 A−B '+(center(a)-center(b))+'px':'역할 확인 불가');
+  }
+  if([45,69].includes(n)){
+   add('div','A/B 교차 폭×높이(px) · '+frames.map(f=>{
+    const a=role(f,'A'),b=role(f,'B');
+    return '#'+f+' '+(a&&b?[0,1].map(i=>Math.min(a[i]+a[i+2],b[i]+b[i+2])-Math.max(a[i],b[i])).join('×'):'확인 불가')
+   }).join(' / '));
+  }
+  if(n===24||n===47){
+   const [a,b]=[frames[1],frames[4]].map(f=>role(f,'A'));
+   add('div',!a||!b?'보행자 상자 확인 불가':n===24?'중심 x '+center(a)+' → '+center(b)+'px · 차이 ÷ 폭 1920 = '+((center(b)-center(a))/19.2).toFixed(1)+'%':'상자 높이 ÷ 1080 · '+[a,b].map(t=>t[3]+'px ('+(t[3]/10.8).toFixed(1)+'%)').join(' → '));
+  }
+ }
+ rules.forEach((rule,i)=>{const line=add('div',['PASS','HOLD','FAIL'][i]+' · '+rule);line.style.color=['#076347','#835000','#982135'][i]});
+ const details=add('details','');
+ add('summary','근거 파일과 코드 출처',details);
+ add('div',m.refined.label_source.label_file+' · 데이터설명서 19~20쪽 필드 정의. 코드 대응은 generate_label_qa.py 및 accident_types.py, 과실은 build_fault_ratio_qa.py 및 build_fault_reasoning_qa.py 기준.',details);
+ if(q.frames.length)add('div','원본 이미지 라벨 objects · isObjectA/B 및 bbox [왼쪽, 위, 폭, 높이]. build_bbox_qa_v2.py 역할 규칙. 초 단위 환산은 (번호−1) ÷ '+m.fps+' fps.'+([24,47,45,69].includes(n)?' 시점 출처는 visual_qa_release/evidence.jsonl의 동일 QA ID입니다.':''),details);
+}
+
+function show(i){
+ idx=i;q=rows[i];m=data.media[q.video_id];native(false);sheet=null;frameImg=null;
+ $('movie').width=640;$('seek').max=m.total-1;$('open').href=m.mp4;seek(0);
+ $('tag').textContent=q.category+' · '+q.split+' · '+(q.selection==='common'?'다빈도 표본':'저빈도 표본');
+ $('id').textContent=q.video_id+' · '+q.group_id;
+ for(const k of ['question','answer'])$(k).textContent=q[k];
+ $('detail').textContent=JSON.stringify({qa_id:q.qa_id,source:q.source,input_type:q.input_type,evidence:q.evidence,video_path:q.video_path},null,2);
+ $('notes').value=results[q.qa_id].notes;
+ $('guide').textContent=q.category==='risk_factor'?'화면상 근접과 실제 접촉을 구분하세요.':q.category==='accident_summary'?'두 시점의 변화와 라벨 문맥을 별도로 확인하세요.':q.source.includes('bbox')?'표시를 끄고 원본 프레임과 객체 수·위치를 대조하세요.':'질문에 해당하는 원본값과 정제값, 답변의 의미를 대조하세요.';
+ if(priority)$('guide').textContent=(tips[i+1]||'추가 검수')+' · '+$('guide').textContent;
+ explain(i+1);
+ $('labels').hidden=!q.source.includes('label')&&$('evidencePanel').hidden;
+ $('raw').textContent=JSON.stringify(m.original,null,2);$('ref').textContent=JSON.stringify(m.refined,null,2);
+ $('box').hidden=!q.frames.length;
+ $('frames').replaceChildren(...q.frames.map(n=>{const b=document.createElement('button');b.value=n;b.textContent='#'+n+' · '+((n-1)/m.fps).toFixed(2)+'초';b.onclick=()=>selectFrame(n);return b}));
+ if(q.frames.length)selectFrame(q.frames[0]);
+ if(followup)followupGuide(i+1);
+ update();
+}
+function filter(){
+ subset=followup?[28,3,5]:(priority&&!$('category').value?queue:rows.map((q,i)=>i)).filter(i=>['category','split'].every(k=>!$(k).value||rows[i][k]===$(k).value));
+ if(!subset.length){$('split').value='';message('해당 분할의 표본이 없어 전체 분할을 표시합니다');return filter()}
+ show(subset[0])
+}
+for(const k of ['category','split']){
+ $(k).add(new Option(k==='category'?'전체 유형':'전체 분할',''));
+ for(const v of new Set(rows.map(q=>q[k])))$(k).add(new Option(v,v));
+ $(k).onchange=filter
+}
+$('item').onchange=e=>show(+e.target.value);
+function move(d){show(subset[(subset.indexOf(idx)+d+subset.length)%subset.length])}
+$('next').onclick=()=>move(1);$('prev').onclick=()=>move(-1);
+$('todo').onclick=()=>{for(let d=1;d<=subset.length;d++){
+ const i=subset[(subset.indexOf(idx)+d)%subset.length];if(results[rows[i].qa_id].status==='pending')return show(i)
+}message('현재 선택 범위의 미검수 항목이 없습니다')};
+
+const followup=location.hash==='#followup3' && data.key==='ee039362c4244bf09255bcb8cb4fc707e2395aba8aa874a64d1dabe84e9ff955';
+const focusFrames={29:[115,119,126],4:[1,2,4],6:[75,90,120]};
+function followupGuide(n){
+ const box=$('evidencePanel');
+ box.hidden=false;
+ const title=document.createElement('b');
+ title.textContent=n===6?'유형 171 · 환경 33 · 보행자 전용도로':'유형 175 · 장소 10 · 신호등 없는 횡단보도 부근';
+ const note=document.createElement('p');
+ note.textContent={"29": "7.60~8.33초 #115~126. 9개 프레임의 기타 신호등이 해당 횡단보도용인지 확인. 다른 방향이면 구별하고 불명확하면 HOLD.", "4": "0~0.20초 #1~4. 횡단보도가 처음부터 일부 잘렸는지, 신호기 설치 영역이 보이는지 확인. 라벨에 신호등이 없다는 이유만으로 PASS 금지.", "6": "4.93초 #75와 이후. 좌상단 (625,440), (742,450) 부근 표지 두 개의 내용과 적용 구간 확인. 전용도로 여부가 불명확하면 HOLD."}[n];
+ box.replaceChildren(title,note);
+ for(const f of focusFrames[n]){
+  const btn=document.createElement('button');
+  btn.textContent='#'+f+' · '+((f-1)/m.fps).toFixed(2)+'초';
+  btn.onclick=()=>{native(false);seek(f-1)};
+  box.append(btn);
+ }
+ native(false);seek(focusFrames[n][0]-1);
+}
+const priority=location.hash==='#priority26' && data.key==='ee039362c4244bf09255bcb8cb4fc707e2395aba8aa874a64d1dabe84e9ff955';
+const queue=[26, 28, 30, 32, 34, 36, 38, 41, 43, 50, 56, 62, 58, 68, 63, 69, 19, 24, 47, 15, 21, 45, 37, 52, 65, 54].map(n=>n-1), tips={"26": "대표 · 장소·양측 동작과 유형 설명의 세부 조건", "28": "대표 · 횡단보도 위/부근 구별과 신호등 유무", "30": "대표 · 도로 경계와 교차로 진입·통과 위치", "32": "대표 · 보행자 이동 경로와 신호·거리의 판독 가능성", "34": "대표 · 사고 차량의 주행 방향과 도로 종류", "36": "대표 · 해당 유형의 PDF 기준표와 A/B 순서, 영상에서 판단하기 어려운 전제", "38": "대표 · 해당 유형의 PDF 기준표와 A/B 순서, 영상에서 판단하기 어려운 전제", "63": "대표 · 전후 영상으로 A/B가 실제 당사자인지 확인", "41": "대표 · 신호 색·작은 객체 누락과 중복", "43": "대표 · 1명과 가림·가장자리 객체를 표시 끄고 재대조", "68": "대표 · 화면 기준 좌우와 대상 쌍의 유일성", "69": "대표 · 세 시점에서 동일 쌍인지, 투영 겹침과 접촉 구별", "47": "대표 · 두 중앙 프레임의 동일인·카메라 이동과 라벨 문맥", "50": "위험 · 신호 변화와 진입 시점", "52": "위험 · 횡단보도 위와 부근", "54": "위험 · 보행자 전용도로", "56": "위험 · 녹색 점멸에서 적색 전환", "58": "위험 · 대로와 소로", "37": "위험 · 보행자 과실이 더 큰 경우 A/B 순서", "62": "위험 · 신호·진입 조건과 기준표", "15": "위험 · 차량 4대와 보행자 3명 중 당사자", "65": "위험 · 신호 색과 횡단보도 누락", "19": "위험 · 10명 가림과 중복", "21": "위험 · 희소한 화면 오른쪽", "45": "위험 · 차량 6~7대 중 같은 쌍의 겹침인지", "24": "위험 · 다수 보행자 동일인 추적과 차량 근거 부족"};
+if(followup){
+ $('category').hidden=$('split').hidden=true;
+ const badge=document.createElement('b');
+ badge.textContent='추가 검수 3개 · 집계는 전체 72개 기준';
+ $('item').before(badge);
+}
+if(priority){
+ const scope=document.createElement('button');
+ scope.textContent='현재 유형 전체 보기';
+ scope.onclick=()=>{ $('category').value=q.category;$('split').value='';filter() };
+ $('category').before(scope);
+ $('category').options[0].text='우선 26개';
+}
+filter();
+</script></html>
